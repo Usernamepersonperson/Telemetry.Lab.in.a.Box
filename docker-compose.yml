@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  # MQTT Broker - Mosquitto
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: telemetry-mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./docker/mosquitto/config:/mosquitto/config
+      - ./docker/mosquitto/data:/mosquitto/data
+      - ./docker/mosquitto/log:/mosquitto/log
+    environment:
+      - MOSQUITTO_USERNAME=${MQTT_USERNAME:-admin}
+      - MOSQUITTO_PASSWORD=${MQTT_PASSWORD:-telemetry123}
+    networks:
+      - telemetry-net
+    restart: unless-stopped
+
+  # Time-Series Database - InfluxDB
+  influxdb:
+    image: influxdb:2.7
+    container_name: telemetry-influxdb
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - ./docker/influxdb/config:/etc/influxdb2
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUX_USERNAME:-admin}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUX_PASSWORD:-telemetry123}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUX_ORG:-telemetry-lab}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUX_BUCKET:-sensors}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN:-telemetry-token-123}
+    networks:
+      - telemetry-net
+    restart: unless-stopped
+
+  # Visualization - Grafana
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: telemetry-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_INSTALL_PLUGINS=grafana-mqtt-datasource
+    networks:
+      - telemetry-net
+    depends_on:
+      - influxdb
+    restart: unless-stopped
+
+  # Optional: Node-RED for alerts and flows
+  nodered:
+    image: nodered/node-red:3.1.0
+    container_name: telemetry-nodered
+    ports:
+      - "1880:1880"
+    volumes:
+      - nodered-data:/data
+      - ./flows:/data/flows
+    environment:
+      - TZ=UTC
+    networks:
+      - telemetry-net
+    depends_on:
+      - mosquitto
+      - influxdb
+    restart: unless-stopped
+
+  # MQTT to InfluxDB Bridge
+  telegraf:
+    image: telegraf:1.28
+    container_name: telemetry-telegraf
+    volumes:
+      - ./docker/telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    networks:
+      - telemetry-net
+    depends_on:
+      - mosquitto
+      - influxdb
+    restart: unless-stopped
+
+networks:
+  telemetry-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  influxdb-data:
+  grafana-data:
+  nodered-data:

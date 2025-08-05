@@ -1,0 +1,33 @@
+name: telemetry-lab-in-a-box
+version: 1.0.0
+description: >-
+  Complete telemetry data pipeline demonstration using Docker Compose.
+  Mirrors Aartesys' data flow: MQTT → Database → Grafana visualization.
+author: AI-Assisted Development Demo
+project-type: infrastructure-demo
+
+# Project structure configuration
+docs:
+  readme: README.md
+  architecture: docs/architecture.md
+  setup-guide: docs/setup-guide.md
+
+# Development context files
+devLoadAlwaysFiles:
+  - docs/architecture.md
+  - docs/security-guidelines.md
+  - docker/docker-compose.yml
+
+# Component directories
+components:
+  mqtt: docker/mosquitto/
+  database: docker/influxdb/
+  visualization: docker/grafana/
+  simulator: sim/
+  flows: flows/
+  
+# Security settings
+security:
+  mqtt-auth: true
+  tls-enabled: true
+  env-secrets: true
