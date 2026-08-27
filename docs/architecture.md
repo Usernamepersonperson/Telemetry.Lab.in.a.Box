@@ -1,155 +1,120 @@
-# Telemetry Lab Architecture
+# System Architecture
 
-## Overview
+**Version**: 2.8  
+**Last Updated**: February 26, 2026
 
-The Telemetry Lab in a Box demonstrates a complete IIoT data pipeline using containerized services. This architecture mirrors real-world industrial telemetry systems like those used by Aartesys.
+---
 
-## Data Flow Architecture
+## High-Level Overview
+
+**Build 2.8 System**: GitHub Actions processes engineering backlog items and an app-level portfolio queue on schedule. Copilot and scripts coordinate planning, execution, validation, and state logging with explicit safety boundaries.
 
 ```
-[Sensors] → [MQTT Broker] → [Telegraf] → [InfluxDB] → [Grafana]
-                ↓
-           [Node-RED Alerts]
+User Writes Task/App → GitHub Actions (2h + 4h cron)
+                   ↓
+            Portfolio Orchestrator (selects next app)
+                   ↓
+                Backlog Processor (reads .github/copilot-instructions.md + state/)
+                   ↓
+                Planner + Builder execution hooks
+                   ↓
+         Validation (npm, python, markdown lint)
+                   ↓
+         Retry up to 3x if failed
+                   ↓
+         Copilot Reviewer (checks DEFINITION_OF_DONE)
+                   ↓
+         Commit + Update memory.jsonl + Next cycle
 ```
 
-## Component Architecture
+---
 
-### 1. MQTT Broker (Mosquitto)
-- **Purpose**: Message queuing and routing
-- **Security**: Authentication, TLS encryption
-- **Topics**: `telemetry/{location}/{sensor_type}/{sensor_id}`
-- **QoS**: Level 1 (at least once delivery)
+## Layers
 
-### 2. Time-Series Database (InfluxDB)
-- **Purpose**: High-performance time-series data storage
-- **Features**: Automatic retention policies, compression
-- **Organization**: telemetry-lab
-- **Bucket**: sensors
+### Layer 1: Orchestration (GitHub Actions Workflows)
+- **Runs every 2 hours** via cron (`0 */2 * * *`)
+- **Portfolio runs every 4 hours** via cron (`0 */4 * * *`)
+- **Job**: Extract next READY task from `state/backlog.md`
+- **Portfolio job**: Extract next READY app from `state/apps-backlog.md`
+- **Call**: Invoke Copilot via `.github/copilot-instructions.md`
+- **Output**: Updated `state/current-task.md`, code changes, `state/memory.jsonl` entry
+- **Retry**: On validation failure, re-run up to 3 times before marking BLOCKED
+- **Files**: `.github/workflows/backlog-processor.yml`, `.github/workflows/portfolio-orchestrator.yml`, `.github/workflows/reliability-monitor.yml`, `.github/workflows/issue-router.yml`, `.github/workflows/pr-validator.yml`, `.github/workflows/system-self-test.yml`
 
-### 3. Data Bridge (Telegraf)
-- **Purpose**: MQTT to InfluxDB data pipeline
-- **Features**: Data transformation, buffering, retry logic
-- **Input**: MQTT consumer
-- **Output**: InfluxDB writer
+### Layer 2: AI Agent (Copilot)
+- **Planner role**: Reads task, outputs scope + plan + assumptions + risks (BEFORE building)
+- **Builder role**: Implements code/docs based on plan
+- **Validator role**: Runs linters, tests, build commands
+- **Reviewer role**: Checks Definition of Done, approves merge
+- **Debugger role**: (On failure) analyzes root cause, proposes fixes
+- **Key rule**: Copilot reads `.github/copilot-instructions.md` at task start
 
-### 4. Visualization (Grafana)
-- **Purpose**: Real-time dashboards and monitoring
-- **Features**: Time-series charts, alerts, annotations
-- **Data Source**: InfluxDB
-- **Dashboards**: Sensor overview, location-based views
+### Layer 3: State & Memory (Git-Tracked Files)
+- **`state/current-task.md`**: Single task context (objective, criteria, plan, risks, progress)
+- **`state/backlog.md`**: Task queue, priority ordered
+- **`state/apps-backlog.md`**: App portfolio queue, app-level routing and status
+- **`state/decisions.md`**: Decision log (why choices were made, alternatives considered)
+- **`state/bugs.md`**: Known issues tracker
+- **`state/memory.jsonl`**: Append-only machine log (one JSON line per task completion)
+- **Key rule**: Append-only, never delete. Copilot reads this to learn from past failures.
 
-### 5. Alert Processing (Node-RED)
-- **Purpose**: Complex event processing and notifications
-- **Features**: Threshold monitoring, alert routing
-- **Input**: MQTT sensor data
-- **Output**: Alert notifications
+### Layer 4: Documentation (Policy Rules)
+- **`.github/copilot-instructions.md`**: Build 2.5 orchestration rules (workflow, risk matrix, approval gates)
+- **`~/.vscode/copilot-instructions.md`** (global): Senior dev behavior (YAGNI, rollback-first, async rules)
+- **`docs/`**: PRD, ARCHITECTURE, DEFINITION_OF_DONE, STACK_RULES, WORKFLOW, DO_NOT_TOUCH
+- **Key rule**: Copilot reads these in order before any task.
 
-### 6. Sensor Simulator (Python)
-- **Purpose**: Generate realistic sensor data
-- **Features**: Multiple sensor types, realistic variations
-- **Protocol**: MQTT with JSON payloads
-- **Sensors**: Temperature, Humidity, Pressure, Vibration, Power
+---
 
-## Security Architecture
+## Key Boundaries
 
-### Network Security
-- Isolated Docker network (172.20.0.0/16)
-- Service-to-service communication only
-- No direct external access to databases
+- **One task at a time**: `state/current-task.md` is single active task. No parallelism (keeps Copilot sane).
+- **Backlog is FIFO + priority**: Reorder weekly by importance, but process top item in order.
+- **Memory is append-only**: `memory.jsonl` grows forever; never delete old entries. Decisions.md same.
+- **Validation is mandatory**: If checks fail, auto-retry up to 3 times. On 3rd failure, mark BLOCKED (don't loop forever).
+- **Risky changes need approval**: Auth, secrets, destructive DB ops, payments - require explicit human OK before merge.
+- **State files are truth**: If state files say "blocked," it's blocked until manually unblocked.
+- **Portfolio to task handoff**: App-level queue selects app context first, then task-level backlog loop executes within that scope.
 
-### Authentication & Authorization
-- MQTT broker requires username/password
-- InfluxDB token-based authentication
-- Grafana admin credentials
-- Environment-based secret management
+---
 
-### Data Security
-- TLS encryption for MQTT (configurable)
-- Audit logging enabled
-- No hardcoded credentials
-- Secure defaults with override capability
+## Dependencies
 
-## Deployment Architecture
+### External
+- **GitHub Actions**: Free tier supports 2000 min/month. We use ~360 min/month (30% quota). Room to expand.
+- **GitHub Copilot**: $20/month (or GitHub Copilot Business $30/month, include Pro account $10/month).
+- **git**: Standard, no cost.
+- **Ubuntu runner**: GitHub Actions provides free ubuntu-latest runner.
 
-### Container Strategy
-- Multi-service Docker Compose
-- Named volumes for data persistence
-- Health checks for service monitoring
-- Restart policies for reliability
+### Internal Architecture
+- Backlog-processor workflow reads `state/backlog.md`, writes `state/current-task.md` + `state/memory.jsonl`
+- Portfolio-orchestrator workflow reads `state/apps-backlog.md`, updates app status, and dispatches backlog processor
+- Copilot reads `.github/copilot-instructions.md` + all `docs/` + `state/` files
+- Reviewer reads `docs/DEFINITION_OF_DONE.md` to validate completion
+- Debugger reads `state/memory.jsonl` and `state/decisions.md` to avoid repeating failures
+- All workflows commit back to git (git-tracked state = durable memory)
 
-### Configuration Management
-- Environment variables for secrets
-- Volume mounts for configuration files
-- Centralized logging
-- Service discovery via container names
+---
 
-## Scalability Considerations
+## Scaling & Performance Assumptions
 
-### Horizontal Scaling
-- Multiple MQTT brokers with load balancing
-- InfluxDB clustering for high availability
-- Grafana federation for distributed dashboards
+- **Task size**: Scope each task to ~2-4 hours of Copilot work (prevents context window overflow, keeps sessions manageable)
+- **Backlog size**: 20-50 items (typical dev team queue; process 1 item per 2 hours = 12/day = 60/week = sustainable)
+- **Memory overhead**: `memory.jsonl` grows ~500 bytes/task. At 360 tasks/month = 180 KB/month (negligible)
+- **GitHub Actions cost**: 360 min/month = 30% of free quota. Plenty of room before needing upgrade.
+- **Git history**: ~360 commits/month (one per 2-hour cycle) = manageable history.
+- **When to revisit**:
+  - If tasks consistently exceed 4 hours (split into subtasks)
+  - If backlog exceeds 50 items for months (split by component or priority)
+  - If validation commands take > 5 min (optimize or move to separate workflow)
+  - If memory.jsonl exceeds 10 MB (archive old entries to separate file)
 
-### Vertical Scaling
-- Resource limits and requests
-- Memory and CPU optimization
-- Storage volume sizing
+---
 
-## Monitoring & Observability
+## Security Boundaries
 
-### Metrics Collection
-- Service health endpoints
-- MQTT broker statistics
-- InfluxDB performance metrics
-- Grafana usage analytics
-
-### Logging Strategy
-- Centralized log aggregation
-- Structured JSON logging
-- Log retention policies
-- Error alerting
-
-## Integration Points
-
-### External Systems
-- REST APIs for data export
-- Webhook notifications
-- SCADA system integration
-- Cloud platform connectivity
-
-### Data Export
-- InfluxDB backup/restore
-- Grafana dashboard export
-- Historical data archival
-- Real-time streaming APIs
-
-## Performance Specifications
-
-### Throughput
-- MQTT: 10,000+ messages/second
-- InfluxDB: 100,000+ points/second
-- Grafana: Real-time dashboard updates
-
-### Latency
-- End-to-end: < 100ms
-- MQTT publish: < 10ms
-- Database write: < 50ms
-- Dashboard update: < 1s
-
-### Storage
-- Time-series compression: 90%+ reduction
-- Retention policies: Configurable
-- Backup strategy: Automated daily
-
-## Compliance & Standards
-
-### Industrial Standards
-- MQTT 3.1.1/5.0 compliance
-- Time-series data best practices
-- IIoT security guidelines
-
-### Regulatory Considerations
-- GDPR data handling (if applicable)
-- Audit trail requirements
-- Data retention policies
-- Access control logging
+- **Trusted inputs**: repository-tracked docs/state files, validated workflow configs, and explicit operator changes.
+- **Untrusted inputs**: issue text, arbitrary external API payloads, and any generated content not yet validated.
+- **Mandatory validation points**: before status transitions to DONE and before any workflow commits state changes.
+- **Approval-required actions**: auth changes, secret handling, destructive data operations, payments/deployment, and external write actions.
+- **Fail-safe behavior**: if risk is unclear or validation fails after retries, mark BLOCKED and create an issue with unblock conditions.
