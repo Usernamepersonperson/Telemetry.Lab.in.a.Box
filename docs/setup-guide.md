@@ -60,6 +60,12 @@ PUBLISH_INTERVAL=5
 ### Service Configuration
 
 #### MQTT Broker (Mosquitto)
+
+> Updated 2026-09-18: none of this is needed for the default lab any more. `make up` runs a
+> one-shot `mosquitto-init` service that writes the password file (in the `mosquitto-auth`
+> volume) from `MQTT_USERNAME` / `MQTT_PASSWORD` in `.env`. The manual steps below are only
+> for running Mosquitto outside this compose file.
+
 ```bash
 # Create config directory
 mkdir -p docker/mosquitto/config
@@ -139,11 +145,11 @@ telemetry/
 
 ## Grafana Dashboard Setup
 
-### Import Dashboard
+### Dashboard (provisioned automatically since 2026-09-18)
 1. Open Grafana (http://localhost:3000)
-2. Navigate to Dashboards → Import
-3. Upload `grafana/telemetry-dashboard.json`
-4. Configure InfluxDB data source if needed
+2. Dashboards → "Telemetry Lab" is already there, wired to the provisioned InfluxDB datasource
+3. The source file is `grafana/dashboards/telemetry-dashboard.json`; datasource and provider
+   live in `grafana/provisioning/`
 
 ### Create Custom Dashboard
 ```sql

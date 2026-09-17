@@ -5,6 +5,7 @@ Publishes simulated sensor data to MQTT broker
 """
 
 import json
+import math
 import time
 import random
 import logging
@@ -151,7 +152,5 @@ class TelemetrySensorSimulator:
             logger.info("Sensor simulator stopped")
 
 if __name__ == "__main__":
-    import math  # Import here to avoid issues if not used elsewhere
-    
     simulator = TelemetrySensorSimulator()
     simulator.run()

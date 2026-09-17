@@ -1,6 +1,5 @@
 # 🏭 Telemetry Lab in a Box
 
-[![CI](https://github.com/USERNAME/Telemetry.Lab.in.a.Box/workflows/Telemetry%20Lab%20CI/badge.svg)](https://github.com/USERNAME/Telemetry.Lab.in.a.Box/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ## Deutsch 🇩🇪
@@ -32,10 +31,10 @@ make down
 - **Alarme**: Node-RED Flow (optional)
 
 ### Sicherheitsfeatures
-- MQTT Broker Authentifizierung/TLS
+- MQTT Broker Authentifizierung (TLS ist nicht vorkonfiguriert; Anleitung in docs/security-guidelines.md)
 - Umgebungsbasierte Geheimnisse
 - Netzwerkisolation
-- Audit-Trail-Protokollierung
+- Verbindungsprotokoll des Brokers (Mosquitto-Log)
 
 ### Demo-Zweck
 **Zeigt KI-unterstützte Entwicklungsfähigkeiten für Arbeitgeber:**
@@ -77,10 +76,10 @@ make down
 - **Alerts**: Node-RED flow (optional)
 
 ### Security Features
-- MQTT broker authentication/TLS
+- MQTT broker authentication (TLS is not preconfigured; docs/security-guidelines.md shows how to add it)
 - Environment-based secrets
 - Network isolation
-- Audit trail logging
+- Broker connection logging (Mosquitto log)
 
 ### Demo Purpose
 **Showcases AI-assisted development skills for employers:**
@@ -92,6 +91,12 @@ make down
 - ✅ Real-world telemetry architecture
 
 ---
+
+## Status (2026-09-18)
+
+`make up` now brings up a wired lab: a one-shot `mosquitto-init` service writes the broker password file from `.env`, Telegraf and Grafana read their credentials from the same `.env`, and Grafana starts with the InfluxDB datasource and the telemetry dashboard already provisioned (no manual import). Before this date the broker had no password file and Grafana had no datasource, so the stack did not work out of the box.
+
+Verified: `docker compose config`, plus `python -m pytest tests -q` (12 wiring and simulator tests, no Docker needed). **Not yet verified: a full end-to-end run on a live Docker daemon** - do one `make up` + `make sim` and check the dashboard before demoing or selling this. The default passwords in `.env.example` are lab defaults; change them for anything reachable from a network.
 
 ## Documentation
 
@@ -112,7 +117,7 @@ make down
 
 ```bash
 # Clone and start
-git clone https://github.com/USERNAME/Telemetry.Lab.in.a.Box.git
+git clone https://github.com/Usernamepersonperson/Telemetry.Lab.in.a.Box.git
 cd Telemetry.Lab.in.a.Box
 cp .env.example .env
 make up
@@ -134,9 +139,3 @@ cd sim && pip install -r requirements.txt && python publisher.py
 - **Bridge**: Telegraf (data pipeline)
 - **Simulator**: Python + paho-mqtt
 - **Orchestration**: Docker Compose
-## Quick Start
-
-1. Bootstrap is auto-applied via global profile.
-2. Run validation: bash scripts/validate.sh all
-3. Push to GitHub to enable cron workflows.
-

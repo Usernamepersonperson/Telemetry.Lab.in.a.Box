@@ -1,6 +1,25 @@
-version: '3.8'
-
 services:
+  # One-shot: writes the broker's password file from .env, then exits.
+  # (The Mosquitto image does not read credentials from environment variables.)
+  mosquitto-init:
+    image: eclipse-mosquitto:2.0
+    container_name: telemetry-mosquitto-init
+    user: "0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mosquitto_passwd -b -c /mosquitto/auth/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD"
+        && chown mosquitto:mosquitto /mosquitto/auth/passwd
+        && chmod 0700 /mosquitto/auth/passwd
+    environment:
+      - MQTT_USERNAME=${MQTT_USERNAME:-admin}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-telemetry123}
+    volumes:
+      - mosquitto-auth:/mosquitto/auth
+    networks:
+      - telemetry-net
+    restart: "no"
+
   # MQTT Broker - Mosquitto
   mosquitto:
     image: eclipse-mosquitto:2.0
@@ -12,9 +31,10 @@ services:
       - ./docker/mosquitto/config:/mosquitto/config
       - ./docker/mosquitto/data:/mosquitto/data
       - ./docker/mosquitto/log:/mosquitto/log
-    environment:
-      - MOSQUITTO_USERNAME=${MQTT_USERNAME:-admin}
-      - MOSQUITTO_PASSWORD=${MQTT_PASSWORD:-telemetry123}
+      - mosquitto-auth:/mosquitto/auth:ro
+    depends_on:
+      mosquitto-init:
+        condition: service_completed_successfully
     networks:
       - telemetry-net
     restart: unless-stopped
@@ -52,7 +72,10 @@ services:
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
-      - GF_INSTALL_PLUGINS=grafana-mqtt-datasource
+      # read by grafana/provisioning/datasources/influxdb.yml
+      - INFLUX_ORG=${INFLUX_ORG:-telemetry-lab}
+      - INFLUX_BUCKET=${INFLUX_BUCKET:-sensors}
+      - INFLUX_TOKEN=${INFLUX_TOKEN:-telemetry-token-123}
     networks:
       - telemetry-net
     depends_on:
@@ -83,6 +106,12 @@ services:
     container_name: telemetry-telegraf
     volumes:
       - ./docker/telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    environment:
+      - MQTT_USERNAME=${MQTT_USERNAME:-admin}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:-telemetry123}
+      - INFLUX_ORG=${INFLUX_ORG:-telemetry-lab}
+      - INFLUX_BUCKET=${INFLUX_BUCKET:-sensors}
+      - INFLUX_TOKEN=${INFLUX_TOKEN:-telemetry-token-123}
     networks:
       - telemetry-net
     depends_on:
@@ -98,6 +127,7 @@ networks:
         - subnet: 172.20.0.0/16
 
 volumes:
+  mosquitto-auth:
   influxdb-data:
   grafana-data:
   nodered-data:
